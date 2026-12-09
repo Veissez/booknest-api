@@ -2,11 +2,12 @@
 
 Учебный API для ведения списка книг: название, автор и статус чтения.
 
-Сейчас доступна только минимальная заготовка FastAPI версии `0.1.0`:
+Сейчас доступна минимальная заготовка FastAPI версии `0.2.0`:
 
 | Метод и путь | Ответ | Назначение |
 |---|---|---|
 | `GET /health` | `{"status":"ok"}` | Проверка доступности API |
+| `GET /version` | `{"version":"0.2.0","team":"BookNest"}` | Версия приложения и команда-владелец |
 | `GET /docs` | Swagger UI | Автоматическая документация |
 | `GET /openapi.json` | OpenAPI JSON | Схема API |
 
@@ -43,7 +44,10 @@ py -m venv .venv
 
 ```bash
 curl -i http://127.0.0.1:8000/health
+curl -i http://127.0.0.1:8000/version
 ```
 
-В Windows / PowerShell используйте `curl.exe -i http://127.0.0.1:8000/health`.
-Ожидается HTTP `200` и JSON `{"status":"ok"}`. Остановка сервера — `Ctrl+C`.
+В Windows / PowerShell используйте `curl.exe` вместо `curl`.
+Для `/health` ожидается HTTP `200` и JSON `{"status":"ok"}`.
+Для `/version` ожидается HTTP `200` и JSON `{"version":"0.2.0","team":"BookNest"}`.
+Версия берётся из `app.version`. Остановка сервера — `Ctrl+C`.
