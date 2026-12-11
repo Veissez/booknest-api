@@ -30,14 +30,39 @@ PR содержит цель, инструкции, ожидаемые резу�
 не закрывайте обсуждение без подтверждения ревьюера. После изменения diff требуется
 повторное внешнее approval. Force push не используется.
 
-Фактическое состояние при начале работы: `main protected=false` (GitHub API).
-Технические обязательные проверки `lint` и `secrets` пока не включены; нет доказательства
-блокировки merge при красном CI. План: ruleset `protect-main`, пустой bypass,
-запрет force push/удаления, PR и разрешённые обсуждения, обязательные `lint`/`secrets`
-от GitHub Actions после первого прогона, без требования up-to-date.
-Внешнее approval без write может не засчитываться GitHub: владелец проверяет его вручную.
-Это оставшаяся часть практики №5; текущий PR не сливается.
-Не называйте запланированные настройки включёнными.
+С 2026-12-12 действует активный [ruleset protect-main](https://github.com/Veissez/booknest-api/rules/29328633)
+только для `refs/heads/main`. Сохранённое состояние проверено через GitHub API:
+
+| Правило | Фактическое состояние |
+|---|---|
+| Удаление main | Запрещено (`deletion`) |
+| Force push | Запрещён (`non_fast_forward`) |
+| Изменения основной ветки | Через PR (`pull_request`) |
+| Обсуждения ревью | Должны быть разрешены до слияния |
+| Required checks | `lint`, `secrets`; источник GitHub Actions, integration_id=15368 |
+| Up-to-date | Не требуется (`strict_required_status_checks_policy=false`) |
+| Bypass | Пустой список; для владельца API возвращает `current_user_can_bypass=never` |
+| Required approvals | `0`; обязательное внешнее approval остаётся договорённостью процесса |
+
+Другие правила и права доступа в этой задаче не менялись. Создание/обновление веток
+не запрещено отдельными правилами Restrict creations/updates; линейная история,
+Code Owners, подписи коммитов и approval последнего push не требуются.
+Правило дополнительных approvals для unattributed Copilot PR оставлено с умолчанием
+GitHub; при required approvals=0 оно не действует.
+
+### Внешнее Approve от qorvexel
+
+Страница Manage access на дату проверки показывает 0 collaborators: qorvexel не
+получал дополнительных прав записи. Он может оставить ревью публичного PR, однако
+его Approve **без write не засчитывается в число обязательных approvals GitHub**:
+[правила GitHub для required reviews](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#require-a-pull-request-before-merging).
+При текущем required approvals=0 технического барьера по числу approvals нет.
+Владелец вручную проверяет актуальное внешнее Approve qorvexel и устранение замечаний;
+зелёный CI и доступная кнопка Merge не заменяют эту договорённость.
+
+Подтверждена конфигурация ruleset, но отдельная отрицательная проба с красным CI
+для доказательства blocked merge пока не выполнялась. Docker-проверки и внешняя
+воспроизводимость остаются неподтверждёнными. PR №3 остаётся открытым, не слит.
 
 ## Тесты
 
