@@ -1,0 +1,30 @@
+[project]
+name = "booknest-api"
+# Версия приложения задаётся в main.py; это поле приложением не используется.
+version = "0.2.0"
+description = "BookNest reading-list API"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi==0.141.1",
+    "uvicorn==0.52.1",
+    "psycopg[binary]>=3.2,<4",
+    "pydantic-settings>=2.7,<3",
+]
+
+[dependency-groups]
+dev = ["ruff==0.17.1", "mypy==2.4.0"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP"]
+
+[tool.mypy]
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+check_untyped_defs = true
+disallow_untyped_defs = true

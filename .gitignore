@@ -19,3 +19,4 @@ ENV/
 # Локальные секреты
 .env
 .env.*
+!.env.example
