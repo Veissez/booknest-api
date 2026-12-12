@@ -5,6 +5,7 @@ CRUD книг пока не реализован. Версия приложен�
 
 | Метод и путь | Успех | При ошибке / в prod |
 |---|---|---|
+| `GET /` | `200`, `{"message":"Hello World"}` | Ответ одинаков в dev/prod, не обращается к БД |
 | `GET /health` | `200`, `{"status":"healthy","database":"ok"}` после `SELECT 1` в PostgreSQL | `503`, `{"status":"unhealthy","database":"unavailable"}` |
 | `GET /version` | `200`, `{"version":"0.2.0","team":"BookNest"}` | Ответ одинаков в dev/prod |
 | `GET /docs`, `/redoc`, `/openapi.json` | `200` в dev | `404` в prod |
@@ -111,5 +112,6 @@ gitleaks git . --redact --no-banner --no-color -v
 CI запускает `lint` и `secrets` на PR в main и push в main. `secrets` сканирует
 текущие файлы ветки; полная история проверяется отдельно локально.
 Порядок изменений: [CONTRIBUTING.md](CONTRIBUTING.md).
-Результаты и оставшиеся пункты: [проверки практик](docs/practices-3-5-verification.md).
+Результаты и оставшиеся пункты: [проверки практик](docs/practices-3-5-verification.md)
+и [итоговая таблица самопроверки](docs/practices-3-5-readiness.md).
 Наличие workflow само по себе не включает техническую блокировку merge.
