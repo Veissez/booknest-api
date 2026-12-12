@@ -1,0 +1,36 @@
+name: Disposable PCPulse document review
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  documents:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: qorvexel/app-conf-project-pcpulse
+          ref: 36f987ba32b703b02af205f1a9fedd3fa90e8200
+          persist-credentials: false
+          path: target
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: "0.13.13"
+      - name: Complete document checks on fixed PCPulse PR 17 SHA
+        working-directory: target
+        run: |
+          set -eu
+          echo 'REPOSITORY qorvexel/app-conf-project-pcpulse'
+          test "$(git rev-parse HEAD)" = 36f987ba32b703b02af205f1a9fedd3fa90e8200
+          git rev-parse HEAD
+          uv sync --locked
+          uv run ruff check .
+          uv run ruff format --check .
+          uv run mypy .
+          uv tool run --from pre-commit==4.5.1 pre-commit validate-config
+          uv tool run --from pre-commit==4.5.1 pre-commit run --all-files
+          docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.28.0 dir /repo --redact --no-banner --no-color -v
+          git diff --exit-code
+          echo 'DOCUMENT CHECKS complete; six hooks and snapshot scan; source unchanged'

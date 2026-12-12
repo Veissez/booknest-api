@@ -2,6 +2,7 @@ name: Disposable BookNest root and database review
 on:
   pull_request:
     branches: [main]
+    types: [opened]
 permissions:
   contents: read
 jobs:
