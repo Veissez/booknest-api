@@ -1,0 +1,75 @@
+name: Disposable BookNest acceptance
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 96de0ca281d738839c5b2ddbb19497daed91e057
+          path: target
+      - name: Cold start, runtime inventory and measured checks
+        working-directory: target
+        shell: bash
+        run: |
+          set -euo pipefail
+          export COMPOSE_PROJECT_NAME=booknest-accept-${GITHUB_RUN_ID}
+          export APP_PORT=18003 APP_ENV=dev
+          export POSTGRES_PASSWORD=$(python -c 'import secrets; print(secrets.token_hex(16))')
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          trap 'docker compose down -v --remove-orphans --rmi local; docker image rm booknest-accept:baseline || true; docker ps -a --filter label=com.docker.compose.project=$COMPOSE_PROJECT_NAME; docker volume ls --filter label=com.docker.compose.project=$COMPOSE_PROJECT_NAME; docker network ls --filter label=com.docker.compose.project=$COMPOSE_PROJECT_NAME' EXIT
+          git rev-parse HEAD
+          uname -srm
+          docker version
+          docker compose version
+          cat > /tmp/measure.py <<'PY'
+          import json, subprocess, sys, time
+          started = time.monotonic()
+          result = subprocess.run(sys.argv[2:], check=False)
+          print('MEASUREMENT ' + json.dumps({'label': sys.argv[1], 'seconds': round(time.monotonic()-started, 6), 'exit': result.returncode}), flush=True)
+          sys.exit(result.returncode)
+          PY
+          mkdir -p .venv venv
+          touch .venv/LOCAL_VENV_PROBE venv/LOCAL_VENV_PROBE
+          printf 'LOCAL_ENV_PROBE=excluded\n' > .env
+          python /tmp/measure.py compose-config docker compose config --quiet
+          docker compose pull db
+          python /tmp/measure.py build-no-cache docker compose build --no-cache --progress plain
+          python /tmp/measure.py build-baseline docker build --no-cache -f docs/Dockerfile.baseline -t booknest-accept:baseline .
+          docker image inspect booknest-accept:baseline --format 'BASELINE Size={{.Size}} ID={{.Id}}'
+          docker image inspect "${COMPOSE_PROJECT_NAME}-app" --format 'RUNTIME Size={{.Size}} ID={{.Id}} User={{.Config.User}}'
+          docker compose up --no-build -d --wait --wait-timeout 180
+          docker compose exec -T db psql -U postgres -d booknest -c "CREATE TABLE cold_start_probe (id integer);"
+          docker compose down -v --remove-orphans
+          test -z "$(docker volume ls -q --filter label=com.docker.compose.project=$COMPOSE_PROJECT_NAME)"
+          python /tmp/measure.py cold-up-after-down-v docker compose up --no-build -d --wait --wait-timeout 180
+          docker compose ps
+          test "$(docker compose exec -T db psql -U postgres -d booknest -Atc "SELECT to_regclass('public.cold_start_probe') IS NULL")" = t
+          python /tmp/measure.py health curl --fail-with-body -sS http://localhost:18003/health
+          python /tmp/measure.py version curl --fail-with-body -sS http://localhost:18003/version
+          python /tmp/measure.py runtime-inventory docker compose exec -T app python -c 'from pathlib import Path; import shutil; forbidden=["/app/.env","/app/.git","/app/venv","/app/env","/app/.venv/LOCAL_VENV_PROBE"]; print("app entries:",sorted(p.name for p in Path("/app").iterdir())); print("forbidden:",{p:Path(p).exists() for p in forbidden}); print("intentional dependency venv:",Path("/app/.venv/pyvenv.cfg").read_text()); print("uv:",shutil.which("uv")); assert not any(Path(p).exists() for p in forbidden); assert Path("/app/.venv/bin/python").exists(); assert shutil.which("uv") is None'
+          cp main.py /tmp/booknest-main.py
+          printf '\n# Temporary cache verification.\n' >> main.py
+          python /tmp/measure.py code-change-cache docker compose build --progress plain
+          cp /tmp/booknest-main.py main.py
+          git diff --exit-code
+          docker compose stop db
+          test "$(curl -sS -o /tmp/unhealthy.json -w '%{http_code}' http://localhost:18003/health)" = 503
+          cat /tmp/unhealthy.json
+          docker compose start db
+          for attempt in $(seq 1 30); do
+            if curl --fail -sS http://localhost:18003/health; then break; fi
+            sleep 2
+          done
+          curl --fail -sS http://localhost:18003/health
+          APP_ENV=prod docker compose up --no-build -d --wait --wait-timeout 180
+          for endpoint in docs redoc openapi.json; do
+            test "$(curl -sS -o /dev/null -w '%{http_code}' http://localhost:18003/$endpoint)" = 404
+          done
+          curl --fail -sS http://localhost:18003/health
+          rm -rf .venv venv .env
