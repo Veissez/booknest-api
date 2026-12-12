@@ -1,0 +1,100 @@
+name: Disposable PCPulse corrected-SHA review
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  corrected-sha:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: qorvexel/app-conf-project-pcpulse
+          ref: 1da2bd286a65bfb096d1a5c9a0c14a4310b143d2
+          persist-credentials: false
+          path: target
+      - name: Validate startup and real PostgreSQL on fixed PCPulse SHA
+        working-directory: target
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 1da2bd286a65bfb096d1a5c9a0c14a4310b143d2
+          echo 'REPOSITORY qorvexel/app-conf-project-pcpulse'
+          git rev-parse HEAD
+          uname -srm
+          docker version
+          docker compose version
+          export COMPOSE_PROJECT_NAME=pcpulse-repeat-${GITHUB_RUN_ID}
+          export APP_PORT=18012 APP_ENV=dev
+          export POSTGRES_PASSWORD=$(python -c 'import secrets; print(secrets.token_hex(16))')
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          cleanup() {
+            docker compose down -v --remove-orphans --rmi local
+            test -z "$(docker ps -aq --filter label=com.docker.compose.project=$COMPOSE_PROJECT_NAME)"
+            test -z "$(docker volume ls -q --filter label=com.docker.compose.project=$COMPOSE_PROJECT_NAME)"
+            test -z "$(docker network ls -q --filter label=com.docker.compose.project=$COMPOSE_PROJECT_NAME)"
+            git diff --exit-code
+            echo 'CLEANUP verified: no project containers, volumes or networks; source unchanged'
+          }
+          trap cleanup EXIT
+          docker compose config --quiet
+          docker compose --progress plain build
+          export REVIEW_IMAGE=$(docker compose images -q app)
+          if [ -z "$REVIEW_IMAGE" ]; then export REVIEW_IMAGE="${COMPOSE_PROJECT_NAME}-app"; fi
+          python - <<'PY'
+          import os, secrets, subprocess
+          image = os.environ['REVIEW_IMAGE']
+          probe_user = 'review_' + secrets.token_hex(12)
+          probe_password = secrets.token_hex(24)
+          uri = 'postgresql://' + probe_user + ':' + probe_password + '@localhost/probe'
+          print('::add-mask::' + uri, flush=True)
+          print('::add-mask::' + probe_password, flush=True)
+          print('::add-mask::' + probe_user, flush=True)
+          environment = os.environ.copy()
+          environment['DATABASE_URL'] = uri
+          for label, value, expected in [('default', None, 3), ('one', '1', 1), ('thirty', '30', 30), ('three', '3', 3)]:
+              command = ['docker', 'run', '--rm', '-e', 'DATABASE_URL']
+              if value is not None:
+                  command += ['-e', 'DB_CONNECT_TIMEOUT=' + value]
+              command += [image, 'python', '-c', 'import main; from settings import settings; assert settings.db_connect_timeout == ' + str(expected)]
+              result = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=60)
+              assert result.returncode == 0, 'Valid startup import failed: ' + label
+              assert uri not in result.stdout + result.stderr
+              print('STARTUP ACCEPTED ' + label + ' effective=' + str(expected), flush=True)
+          for label, value in [('zero', '0'), ('negative', '-1'), ('above_max', '31'), ('non_numeric', 'INVALID_TIMEOUT_REVIEW_INPUT')]:
+              result = subprocess.run(['docker', 'run', '--rm', '-e', 'DATABASE_URL', '-e', 'DB_CONNECT_TIMEOUT=' + value, image], env=environment, capture_output=True, text=True, timeout=60)
+              output = result.stdout + result.stderr
+              assert result.returncode == 1, 'Invalid startup was not rejected: ' + label
+              assert 'db_connect_timeout' in output, 'Missing field name: ' + label
+              assert 'input_value' not in output and 'input_type' not in output, 'Input details exposed: ' + label
+              assert all(secret not in output for secret in [uri, probe_password, probe_user, 'INVALID_TIMEOUT_REVIEW_INPUT']), 'Probe input exposed: ' + label
+              print('STARTUP REJECTED ' + label + ' exit=1 field=db_connect_timeout input_details=hidden connection=hidden', flush=True)
+          PY
+          docker compose down -v --remove-orphans
+          docker compose up --no-build -d --wait --wait-timeout 180
+          docker compose ps
+          curl --fail-with-body -sS http://localhost:18012/health
+          echo
+          before=$(docker inspect "$(docker compose ps -q app)" --format '{{.Id}} {{.State.StartedAt}} {{.RestartCount}}')
+          docker compose stop db
+          test "$(curl -sS -o /tmp/pcpulse-health-down.json -w '%{http_code}' http://localhost:18012/health)" = 503
+          cat /tmp/pcpulse-health-down.json
+          echo
+          docker compose start --wait --wait-timeout 120 db
+          curl --fail-with-body -sS http://localhost:18012/health
+          echo
+          after=$(docker inspect "$(docker compose ps -q app)" --format '{{.Id}} {{.State.StartedAt}} {{.RestartCount}}')
+          test "$before" = "$after"
+          echo 'DATABASE 200 -> 503 -> 200; same app Id/StartedAt/RestartCount'
+          for endpoint in docs redoc openapi.json; do
+            test "$(curl -sS -o /dev/null -w '%{http_code}' http://localhost:18012/$endpoint)" = 200
+          done
+          APP_ENV=prod docker compose up --no-build -d --wait --wait-timeout 180
+          for endpoint in docs redoc openapi.json; do
+            test "$(curl -sS -o /dev/null -w '%{http_code}' http://localhost:18012/$endpoint)" = 404
+          done
+          curl --fail-with-body -sS http://localhost:18012/health
+          echo
+          echo 'DEV 200/200/200; PROD 404/404/404; PROD health=200'
