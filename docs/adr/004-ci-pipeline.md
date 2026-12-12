@@ -123,14 +123,69 @@ merge для владельца ([наблюдение](https://github.com/Veiss
 
 ## Приложение А. Проверки и место запуска
 
-| Проверка | Где | Время |
-|---|---|---|
-| Ruff check | Автор локально и lint-job | Job lint: 10 с / 16 с в прогонах 1/2; время шага отдельно здесь не приводится |
-| Ruff format --check | Автор локально и lint-job | Входит в lint, время шага отдельно здесь не приводится |
-| mypy | Автор локально и lint-job | Входит в lint, время шага отдельно здесь не приводится |
-| gitleaks staged | pre-commit | Первое скачивание хуков отдельно от повторных запусков |
-| gitleaks dir | secrets-job, snapshot | Job secrets: 5 с / 8 с в прогонах 1/2 |
-| gitleaks git | Локально, история | Фактический результат в отчёте |
+Источник всех 13 ручных замеров ниже — [issue №5](https://github.com/Veissez/booknest-api/issues/5),
+2026-12-12, BookNest `96de0ca281d738839c5b2ddbb19497daed91e057`.
+Исполнитель — Veissez; это собственные проверки автора, не проверки qorvexel.
+Время — единичное wall-clock измерение `time.monotonic()` вокруг `subprocess`;
+все измеренные команды завершились с exit 0. Новых замеров для этой правки не было.
+
+Первые пять команд выполнены в Linux-среде автора вне Actions: Python 3.12.16,
+uv 0.13.13, gitleaks 8.28.0. Для них нет job; фактический триггер — ручной запуск.
+
+| Проверка | Команда | Место запуска | Job | Триггер | Фактически измеренное время и условия |
+|---|---|---|---|---|---|
+| Ruff | `uv run ruff check .` | Linux-среда Veissez | — | Вручную | 4.981485 с; включены первая установка окружения и загрузки |
+| Формат | `uv run ruff format --check .` | Linux-среда Veissez | — | Вручную | 0.073601 с; 11 файлов |
+| Типы | `uv run mypy .` | Linux-среда Veissez | — | Вручную | 2.109674 с; 2 исходных файла |
+| Все хуки, включая staged-сканер | `uv tool run --from pre-commit==4.5.1 pre-commit run --all-files` | Linux-среда Veissez | — | Вручную; штатный установленный хук срабатывает при commit | 31.048940 с; 6 Passed, включена установка окружений; это не замер отдельного gitleaks и не скан истории |
+| История | `gitleaks git . --redact --no-banner --no-color -v` | Linux-среда Veissez, полный клон | — | Вручную | 0.412534 с; 17 коммитов, no leaks found |
+
+Следующие восемь команд запускал подготовленный Veissez временный
+[workflow acceptance-probe.yml](https://github.com/Veissez/booknest-api/blob/b52e79771fe49d1b5df65ccb183f8a250427de68/.github/workflows/acceptance-probe.yml)
+на GitHub-hosted Ubuntu runner: Docker 29.4.2, Compose v5.1.3,
+проект `booknest-accept-${GITHUB_RUN_ID}`, APP_PORT=18003, APP_ENV=dev.
+Общий источник — [run 48913624776, job acceptance / 150434989088](https://github.com/Veissez/booknest-api/actions/runs/48913624776/job/150434989088).
+Фактическое событие — `pull_request` в main в отдельном тестовом PR №4.
+HEAD самого тестового PR — `b52e79771fe49d1b5df65ccb183f8a250427de68`;
+явный checkout проверяемого приложения — `96de0ca281d738839c5b2ddbb19497daed91e057`.
+Этот временный job не является постоянным build/test в основном CI.
+
+| Проверка | Команда | Место запуска | Job | Триггер | Фактически измеренное время и условия |
+|---|---|---|---|---|---|
+| Конфигурация Compose | `docker compose config --quiet` | Ubuntu runner, каталог target | acceptance | pull_request → main, тестовый PR №4 | 0.129476 с; до сборки |
+| Runtime-образ без кэша слоёв | `docker compose build --no-cache --progress plain` | Тот же runner | acceptance | То же событие PR №4 | 9.334272 с; PostgreSQL скачан до замера, Python/uv внутри build включены |
+| Сравнительный baseline | `docker build --no-cache -f docs/Dockerfile.baseline -t booknest-accept:baseline .` | Тот же runner | acceptance | То же событие PR №4 | 4.209568 с; после runtime, общий base уже скачан; не пара для вывода об ускорении |
+| Чистый старт стека | `docker compose up --no-build -d --wait --wait-timeout 180` | Тот же runner, отдельный Compose-проект | acceptance | То же событие PR №4 | 11.406232 с; после настоящего down -v и проверки отсутствия старого тома |
+| HTTP /health с реальной БД | `curl --fail-with-body -sS http://localhost:18003/health` | Тот же runner → тестовый стек | acceptance | То же событие PR №4 | 0.041766 с; HTTP 200, настоящая БД |
+| HTTP /version | `curl --fail-with-body -sS http://localhost:18003/version` | Тот же runner → тестовый стек | acceptance | То же событие PR №4 | 0.006587 с; 0.2.0 / BookNest |
+| Инвентаризация runtime | `docker compose exec -T app python -c …` (полный код ниже и в workflow) | Тот же runner → контейнер app | acceptance | То же событие PR №4 | 0.165105 с; нет .env/.git/локального venv/uv, штатный /app/.venv сохранён |
+| Кэш после изменения кода | `docker compose build --progress plain` после временного комментария в main.py | Тот же runner | acceptance | То же событие PR №4 | 0.481752 с; uv sync CACHED, COPY кода выполнен заново, затем main.py восстановлен |
+
+Полная измеренная команда инвентаризации, без значений секретов:
+
+```bash
+docker compose exec -T app python -c 'from pathlib import Path; import shutil; forbidden=["/app/.env","/app/.git","/app/venv","/app/env","/app/.venv/LOCAL_VENV_PROBE"]; print("app entries:",sorted(p.name for p in Path("/app").iterdir())); print("forbidden:",{p:Path(p).exists() for p in forbidden}); print("intentional dependency venv:",Path("/app/.venv/pyvenv.cfg").read_text()); print("uv:",shutil.which("uv")); assert not any(Path(p).exists() for p in forbidden); assert Path("/app/.venv/bin/python").exists(); assert shutil.which("uv") is None'
+```
+
+Контейнеры, сеть, том и тестовые теги после прогона удалены; итоговые списки
+ресурсов по label проекта пусты. Обёртка измерения, подготовка маркеров и очистка
+сохранены в указанном workflow и логе. Времена относятся к исходному 96de0ca;
+они не переносятся на более поздние SHA как новые измерения.
+
+Постоянный CI и будущие стадии учитываются отдельно:
+
+| Проверка / стадия | Команда | Место запуска | Job | Триггер | Время / статус |
+|---|---|---|---|---|---|
+| Линтинг, формат, типы | `uv sync --locked`; `uv run ruff check .`; `uv run ruff format --check .`; `uv run mypy .` | GitHub-hosted Ubuntu runner | lint | pull_request → main; push main | [CI исходного 96de0ca](https://github.com/Veissez/booknest-api/actions/runs/48911305086): весь job 10 с; это не времена отдельных шагов |
+| Секреты текущих файлов | `docker run --rm -v "$GITHUB_WORKSPACE:/repo:ro" -w /repo zricethezav/gitleaks:v8.28.0 dir . --redact --no-banner --no-color -v` | GitHub-hosted Ubuntu runner | secrets | pull_request → main; push main | Тот же CI: весь job 12 с; snapshot, не история |
+| Тесты с PostgreSQL | План: `uv run pytest` | План: CI с PostgreSQL | План: test после lint | План: PR → main; push main | План, не измерено; стадия выключена, практика №6 |
+| Сборка | План: `docker build -t app:${{ github.sha }} .` | План: CI | План: build после lint/secrets/test | План: PR → main; push main | План, не измерено; стадия выключена; ручные 9.334272 с ей не приписываются |
+| Публикация | План: вход в GHCR и `docker/build-push-action` с SHA-тегом | План: CI → GHCR | План: publish после build | План: только push main после merge | План, не измерено; стадия выключена, практика №6 |
+
+CI и ручные команды имеют разный состав и стартовое состояние; общая экономия
+времени не вычисляется. Прогнозы до первого CI и исходные времена job из раздела
+«Последствия» сохранены как исторические. Windows-измерения Арсения на 95e0139f
+остаются его отдельными результатами из приложения В и не заменяются этими таблицами.
 
 ## Приложение Б. Разметка официального шаблона
 
