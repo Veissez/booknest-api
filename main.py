@@ -17,6 +17,12 @@ TEAM_NAME = "BookNest"
 logger = logging.getLogger("uvicorn.error")
 
 
+@app.get("/")
+async def root() -> dict[str, str]:
+    """Стартовый эндпоинт учебного приложения из методички №3."""
+    return {"message": "Hello World"}
+
+
 @app.get("/health")
 def health() -> JSONResponse:
     """Проверяет доступность PostgreSQL, не раскрывая строку подключения."""
