@@ -1,0 +1,69 @@
+name: Disposable BookNest root and database review
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  booknest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: Veissez/booknest-api
+          ref: e7e7e8a60314917f264b8cad17dda8a25fde37ca
+          persist-credentials: false
+          path: target
+      - name: Root contract and real database on fixed BookNest SHA
+        working-directory: target
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'REPOSITORY Veissez/booknest-api'
+          test "$(git rev-parse HEAD)" = e7e7e8a60314917f264b8cad17dda8a25fde37ca
+          git rev-parse HEAD
+          docker version
+          docker compose version
+          export COMPOSE_PROJECT_NAME=booknest-root-${GITHUB_RUN_ID}
+          export APP_PORT=18013 APP_ENV=dev
+          export POSTGRES_PASSWORD=$(python -c 'import secrets; print(secrets.token_hex(16))')
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          cleanup() {
+            docker compose down -v --remove-orphans --rmi local
+            test -z "$(docker ps -aq --filter label=com.docker.compose.project=$COMPOSE_PROJECT_NAME)"
+            test -z "$(docker volume ls -q --filter label=com.docker.compose.project=$COMPOSE_PROJECT_NAME)"
+            test -z "$(docker network ls -q --filter label=com.docker.compose.project=$COMPOSE_PROJECT_NAME)"
+            git diff --exit-code
+            echo 'CLEANUP verified; source unchanged'
+          }
+          trap cleanup EXIT
+          docker compose config --quiet
+          docker compose up --build -d --wait --wait-timeout 180
+          docker compose ps
+          curl --fail-with-body -sS http://localhost:18013/ | python -c 'import json,sys; assert json.load(sys.stdin)=={"message":"Hello World"}; print("ROOT dev=200 expected JSON")'
+          curl --fail-with-body -sS http://localhost:18013/health | python -c 'import json,sys; assert json.load(sys.stdin)=={"status":"healthy","database":"ok"}; print("HEALTH real PostgreSQL=200")'
+          curl --fail-with-body -sS http://localhost:18013/version | python -c 'import json,sys; assert json.load(sys.stdin)=={"version":"0.2.0","team":"BookNest"}; print("VERSION unchanged")'
+          before=$(docker inspect "$(docker compose ps -q app)" --format '{{.Id}} {{.State.StartedAt}} {{.RestartCount}}')
+          docker compose stop db
+          test "$(curl -sS -o /tmp/booknest-root-down.json -w '%{http_code}' http://localhost:18013/health)" = 503
+          curl --fail-with-body -sS http://localhost:18013/ > /dev/null
+          docker compose start --wait --wait-timeout 120 db
+          curl --fail-with-body -sS http://localhost:18013/health
+          echo
+          after=$(docker inspect "$(docker compose ps -q app)" --format '{{.Id}} {{.State.StartedAt}} {{.RestartCount}}')
+          test "$before" = "$after"
+          echo 'DATABASE 200 -> 503 -> 200; app not restarted; ROOT works without DB'
+          test "$(docker compose exec -T app whoami)" = appuser
+          docker compose exec -T app python -c 'from pathlib import Path; import shutil; assert not Path("/app/.env").exists(); assert not Path("/app/.git").exists(); assert not Path("/app/venv").exists(); assert Path("/app/.venv/bin/python").exists(); assert shutil.which("uv") is None; print("RUNTIME appuser, intentional venv; no env/git/local venv/uv")'
+          for endpoint in docs redoc openapi.json; do
+            test "$(curl -sS -o /dev/null -w '%{http_code}' http://localhost:18013/$endpoint)" = 200
+          done
+          APP_ENV=prod docker compose up --no-build -d --wait --wait-timeout 180
+          curl --fail-with-body -sS http://localhost:18013/ | python -c 'import json,sys; assert json.load(sys.stdin)=={"message":"Hello World"}; print("ROOT prod=200 expected JSON")'
+          for endpoint in docs redoc openapi.json; do
+            test "$(curl -sS -o /dev/null -w '%{http_code}' http://localhost:18013/$endpoint)" = 404
+          done
+          curl --fail-with-body -sS http://localhost:18013/health
+          echo
+          echo 'DEV 200/200/200; PROD 404/404/404, ROOT/health=200'
