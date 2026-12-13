@@ -42,3 +42,9 @@ def test_migrations_applied() -> None:
             ).fetchall()
         }
     assert {"alembic_version", "books"} <= tables
+
+
+def test_book_statuses() -> None:
+    response = client.get("/books/statuses")
+    assert response.status_code == 200
+    assert response.json() == {}
