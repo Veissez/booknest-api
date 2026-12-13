@@ -21,7 +21,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, test/practice6-fixture-base]
 
 # Права токена GITHUB_TOKEN по умолчанию — только чтение кода.
 # Запись в реестр (packages: write) получает только джоб publish.
@@ -81,81 +81,40 @@ jobs:
           zricethezav/gitleaks:v8.28.0
           dir . --redact --no-banner --no-color -v
 
-  # ---------------------------------------------------------------------------
-  # test — pytest с сервис-контейнером PostgreSQL (DoD 4 «Тестирование»).
-  # Практика №6: раскомментировать и дописать по воркшопу №6.
-  # «pragma: allowlist secret» — пометка для detect-secrets: строка проверена, секрета нет.
-  # ---------------------------------------------------------------------------
-  # test:
-  #   needs: lint                         # тесты не запускаются, пока не прошёл lint
-  #   runs-on: ubuntu-latest
-  #   timeout-minutes: 15
-  #   services:
-  #     postgres:
-  #       image: postgres:16              # АДАПТИРОВАТЬ: та же версия, что в compose.yaml
-  #       env:
-  #         POSTGRES_PASSWORD: postgres   # одноразовая база раннера  # pragma: allowlist secret
-  #       ports:
-  #         - 5432:5432
-  #       options: >-
-  #         --health-cmd pg_isready
-  #         --health-interval 5s
-  #         --health-timeout 5s
-  #         --health-retries 10
-  #   env:
-  #     APP_ENV: dev
-  #     DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres  # pragma: allowlist secret
-  #   steps:
-  #     - uses: actions/checkout@v7
-  #     - uses: astral-sh/setup-uv@v10.3.0  # Poetry — шаги установки как в lint
-  #     - run: uv sync --locked
-  #     - run: uv run pytest                # покрытие (DoD 4: не меньше 60 %) и миграции — воркшоп №6
+  test:
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres # pragma: allowlist secret
+        ports: [5432:5432]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      APP_ENV: dev
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres # pragma: allowlist secret
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: "0.13.13"
+      - run: uv sync --locked
+      - name: Migrations
+        run: uv run alembic upgrade head
+      - name: pytest
+        run: uv run pytest --cov=main --cov=settings --cov-report=term-missing
 
-  # ---------------------------------------------------------------------------
-  # build — сборка Docker-образа без публикации (DoD 4 «Сборка артефактов»).
-  # Практика №6.
-  # ---------------------------------------------------------------------------
-  # build:
-  #   needs: [lint, secrets]              # после практики №6: [lint, secrets, test]
-  #   runs-on: ubuntu-latest
-  #   timeout-minutes: 15
-  #   steps:
-  #     - uses: actions/checkout@v7
-  #     - run: docker build -t app:${{ github.sha }} .
-
-  # ---------------------------------------------------------------------------
-  # publish — публикация образа в GitHub Container Registry (ghcr.io).
-  # Только push в main, после merge; на PR не запускается и обязательной проверкой
-  # ruleset не бывает. Практика №6.
-  # ---------------------------------------------------------------------------
-  # publish:
-  #   needs: build
-  #   if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-  #   runs-on: ubuntu-latest
-  #   timeout-minutes: 15
-  #   permissions:
-  #     contents: read
-  #     packages: write                   # только здесь: запись в реестр
-  #   steps:
-  #     - uses: actions/checkout@v7
-  #
-  #     - uses: docker/login-action@v4
-  #       with:
-  #         registry: ghcr.io
-  #         username: ${{ github.actor }}
-  #         password: ${{ secrets.GITHUB_TOKEN }}
-  #
-  #     - id: meta
-  #       uses: docker/metadata-action@v6
-  #       with:
-  #         images: ghcr.io/${{ github.repository }}
-  #         tags: |
-  #           type=sha,format=long
-  #           # тег версии — если выбран в ADR 004; как получить версию из источника ADR 003 — воркшоп №6
-  #
-  #     - uses: docker/build-push-action@v7
-  #       with:
-  #         context: .
-  #         push: true
-  #         tags: ${{ steps.meta.outputs.tags }}
-  #         labels: ${{ steps.meta.outputs.labels }}
+  build:
+    needs: [lint, secrets, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build image
+        run: docker build -t booknest-stage9:${{ github.sha }} .
