@@ -45,3 +45,15 @@ def health() -> JSONResponse:
 async def version() -> dict[str, str]:
     """Версия приложения и команда-владелец."""
     return {"version": app.version, "team": TEAM_NAME}
+
+
+@app.get("/books/statuses")
+def book_statuses() -> dict[str, int]:
+    """Educational stage-9 query requiring a matching migration."""
+    with psycopg.connect(
+        settings.database_url, connect_timeout=settings.db_connect_timeout
+    ) as connection:
+        rows = connection.execute(
+            "SELECT status, count(*) FROM books GROUP BY status"
+        ).fetchall()
+    return {status: count for status, count in rows}
