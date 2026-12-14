@@ -21,7 +21,7 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         structlog.contextvars.bind_contextvars(
             request_id=request_id, method=request.method, path=request.url.path
         )
-        logger = structlog.get_logger()
+        logger = structlog.get_logger("booknest")
         try:
             response = await call_next(request)
             response.headers["X-Request-ID"] = request_id

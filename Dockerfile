@@ -7,7 +7,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 
 FROM python:${PYTHON_VERSION}-slim AS runtime
-RUN useradd --create-home appuser
+RUN useradd --create-home appuser && mkdir -p /var/log/booknest && chown appuser:appuser /var/log/booknest
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY . .

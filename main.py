@@ -7,7 +7,7 @@ from app_logging import configure_logging
 from request_logging import RequestLoggingMiddleware
 from settings import settings
 
-configure_logging(settings.log_level)
+configure_logging(settings.log_level, settings.log_file)
 
 app = FastAPI(
     title="BookNest",
@@ -19,7 +19,7 @@ app = FastAPI(
 app.add_middleware(RequestLoggingMiddleware)
 
 TEAM_NAME = "BookNest"
-logger = structlog.get_logger()
+logger = structlog.get_logger("booknest")
 
 
 @app.get("/")

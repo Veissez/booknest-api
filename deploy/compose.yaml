@@ -6,7 +6,10 @@ services:
     environment:
       APP_ENV: prod
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FILE: /var/log/booknest/app.jsonl
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/booknest
+    volumes:
+      - app_logs:/var/log/booknest
     depends_on:
       db:
         condition: service_healthy
@@ -35,6 +38,7 @@ services:
       retries: 10
       start_period: 30s
 volumes:
+  app_logs:
   pgdata:
 networks:
   edge:
