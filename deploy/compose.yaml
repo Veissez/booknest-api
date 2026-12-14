@@ -1,0 +1,42 @@
+name: booknest-prod
+services:
+  app:
+    image: ${APP_IMAGE:?set APP_IMAGE}:${APP_TAG:?set APP_TAG}
+    restart: unless-stopped
+    environment:
+      APP_ENV: prod
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/booknest
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      default:
+      edge:
+        aliases:
+          - booknest-app
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "5"
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: booknest
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d booknest"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+volumes:
+  pgdata:
+networks:
+  edge:
+    external: true
+    name: booknest-edge

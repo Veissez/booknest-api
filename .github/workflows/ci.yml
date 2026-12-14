@@ -115,47 +115,47 @@ jobs:
   # build — сборка Docker-образа без публикации (DoD 4 «Сборка артефактов»).
   # Практика №6.
   # ---------------------------------------------------------------------------
-  # build:
-  #   needs: [lint, secrets]              # после практики №6: [lint, secrets, test]
-  #   runs-on: ubuntu-latest
-  #   timeout-minutes: 15
-  #   steps:
-  #     - uses: actions/checkout@v7
-  #     - run: docker build -t app:${{ github.sha }} .
+  build:
+    needs: [lint, secrets]              # после практики №6: [lint, secrets, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t app:${{ github.sha }} .
 
   # ---------------------------------------------------------------------------
   # publish — публикация образа в GitHub Container Registry (ghcr.io).
   # Только push в main, после merge; на PR не запускается и обязательной проверкой
   # ruleset не бывает. Практика №6.
   # ---------------------------------------------------------------------------
-  # publish:
-  #   needs: build
-  #   if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-  #   runs-on: ubuntu-latest
-  #   timeout-minutes: 15
-  #   permissions:
-  #     contents: read
-  #     packages: write                   # только здесь: запись в реестр
-  #   steps:
-  #     - uses: actions/checkout@v7
-  #
-  #     - uses: docker/login-action@v4
-  #       with:
-  #         registry: ghcr.io
-  #         username: ${{ github.actor }}
-  #         password: ${{ secrets.GITHUB_TOKEN }}
-  #
-  #     - id: meta
-  #       uses: docker/metadata-action@v6
-  #       with:
-  #         images: ghcr.io/${{ github.repository }}
-  #         tags: |
-  #           type=sha,format=long
-  #           # тег версии — если выбран в ADR 004; как получить версию из источника ADR 003 — воркшоп №6
-  #
-  #     - uses: docker/build-push-action@v7
-  #       with:
-  #         context: .
-  #         push: true
-  #         tags: ${{ steps.meta.outputs.tags }}
-  #         labels: ${{ steps.meta.outputs.labels }}
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write                   # только здесь: запись в реестр
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=sha,format=long
+            # тег версии — если выбран в ADR 004; как получить версию из источника ADR 003 — воркшоп №6
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
