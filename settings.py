@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     app_env: Literal["dev", "prod"] = "dev"
     database_url: str = Field(min_length=1)
     db_connect_timeout: int = Field(default=3, ge=1, le=30)
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    log_file: str | None = Field(default=None, min_length=1)
 
 
 settings = Settings()

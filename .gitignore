@@ -20,3 +20,7 @@ ENV/
 .env
 .env.*
 !.env.example
+
+deploy/.deploy.lock
+
+deploy/.env.next

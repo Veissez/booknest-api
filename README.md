@@ -14,10 +14,10 @@ CRUD книг пока не реализован. Версия приложен�
 
 Нужны Docker с Compose v2 (`docker compose version`) и свободный порт 8000.
 PostgreSQL 16 доступен только в сети Compose, порт 5432 на хост не публикуется.
-Ветка практик до слияния: `feature/practices-3-5`.
+Ветка практик до слияния: `deploy/shared-vps`.
 
 ```bash
-git clone --branch feature/practices-3-5 https://github.com/Veissez/booknest-api.git
+git clone --branch deploy/shared-vps https://github.com/Veissez/booknest-api.git
 cd booknest-api
 cp .env.example .env
 ```
@@ -109,9 +109,54 @@ Docker для локального хука не нужен. Инструкци�
 gitleaks git . --redact --no-banner --no-color -v
 ```
 
-CI запускает `lint` и `secrets` на PR в main и push в main. `secrets` сканирует
-текущие файлы ветки; полная история проверяется отдельно локально.
+В ветке подготовки №12 CI запускает `lint`, `secrets`, `test`, `build` на PR в main
+и push в main. `test` использует отдельный PostgreSQL 16, `build` ждёт все три проверки.
+`publish` работает только на push main и публикует полный SHA-тег в GHCR.
+`secrets` сканирует текущие файлы; полная история проверяется отдельно локально.
+Это не утверждение, что подготовленные изменения уже вошли в main.
 Порядок изменений: [CONTRIBUTING.md](CONTRIBUTING.md).
 Результаты и оставшиеся пункты: [проверки практик](docs/practices-3-5-verification.md)
 и [итоговая таблица самопроверки](docs/practices-3-5-readiness.md).
 Наличие workflow само по себе не включает техническую блокировку merge.
+
+## OpenAPI
+
+[Снимок схемы](docs/openapi.json) сформирован из app.openapi().
+[Swagger UI в dev](http://localhost:8000/docs) доступен при APP_ENV=dev;
+при другом APP_PORT замените порт. В prod /docs, /redoc, /openapi.json возвращают 404.
+Снимок нужно обновлять после изменения API; tests/test_openapi.py сверяет dev/prod и файл.
+Сохранённая схема публична в репозитории. Наличие снимка не доказывает публичный запуск.
+
+## Тесты
+
+Нужны uv sync --locked и отдельная доступная PostgreSQL 16, адрес которой передан в
+DATABASE_URL. Не используйте prod-БД PCPulse или BookNest для тестового стека.
+
+```bash
+uv run python -m pytest -q --cov=main --cov=settings --cov=app_logging --cov=request_logging --cov=deploy --cov-report=term-missing --cov-fail-under=60
+```
+
+Проверяются маршруты, Request ID, настройки, настоящий SELECT 1 и health=200,
+имитация отказа БД/503 и сокрытие текста ошибки, файловые логи/ротация,
+защитные отказы скрипта, DNS fail-closed запускателя и OpenAPI.
+Часть проверок моделирует зависимости; реальный deploy/rollback ими не заменяется.
+Покрытие включает четыре модуля приложения и Python-код deploy, не shell-скрипт.
+Наличие строкового покрытия не доказывает проверку всех сценариев.
+Предупреждение TestClient о httpx остаётся открытым, а не скрывается фильтром.
+
+## Подготовка общего VPS — PR №12
+
+[ADR 006](docs/adr/006-production-environment.md) — «Предложено».
+[Инструкция общего VPS](docs/deployment-shared-vps.md) описывает план и проверки.
+PR №12 включает открытую основу №3: до отдельного решения не сливать и не закрывать №3.
+Текущий публичный BookNest ещё не развёрнут. DNS целевого имени
+booknest.48-102-160-127.sslip.io на VPS возвращает 48.102.160.127, но это не приёмка URL.
+Существующий Caddy и PCPulse должны продолжать работать; второй proxy на 80/443 не нужен.
+Продовый Compose использует уникальный сервис booknest-app, отдельные db/тома и пароль;
+внутренние порты наружу не публикуются.
+
+Собственные прогоны Veissez и Actions описаны в ADR со своими SHA; прежние проверки
+qorvexel на PR №3 не считаются новым ревью №12. Публикация образа из main, реальный
+pull, TLS, restart/DB-failure/recreate/rollback, замеры и внешняя приёмка ещё ожидаются.
+Alembic/миграции не реализованы: этот входной пробел практики №6 нужно решить отдельно,
+не объявляя все практики завершёнными.

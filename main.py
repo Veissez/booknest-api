@@ -1,10 +1,13 @@
-import logging
-
 import psycopg
+import structlog
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
+from app_logging import configure_logging
+from request_logging import RequestLoggingMiddleware
 from settings import settings
+
+configure_logging(settings.log_level, settings.log_file)
 
 app = FastAPI(
     title="BookNest",
@@ -13,8 +16,10 @@ app = FastAPI(
     redoc_url="/redoc" if settings.app_env == "dev" else None,
     openapi_url="/openapi.json" if settings.app_env == "dev" else None,
 )
+app.add_middleware(RequestLoggingMiddleware)
+
 TEAM_NAME = "BookNest"
-logger = logging.getLogger("uvicorn.error")
+logger = structlog.get_logger("booknest")
 
 
 @app.get("/")
@@ -33,7 +38,7 @@ def health() -> JSONResponse:
             connection.execute("SELECT 1")
     except psycopg.Error as exc:
         # Сообщение драйвера может содержать адрес/пользователя; пишем только тип.
-        logger.warning("Health check: database unavailable (%s)", type(exc).__name__)
+        logger.warning("database unavailable", error_type=type(exc).__name__)
         return JSONResponse(
             status_code=503,
             content={"status": "unhealthy", "database": "unavailable"},
