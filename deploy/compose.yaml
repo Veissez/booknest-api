@@ -2,6 +2,7 @@ name: booknest-prod
 services:
   app:
     image: ${APP_IMAGE:?set APP_IMAGE}:${APP_TAG:?set APP_TAG}
+    command: ["python", "-m", "deploy.start_app"]
     restart: unless-stopped
     environment:
       APP_ENV: prod
