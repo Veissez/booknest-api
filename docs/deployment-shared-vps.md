@@ -208,7 +208,7 @@ deploy.sh здесь не использовать: его preflight требу�
 
 ```bash
 exec 9>deploy/.deploy.lock; flock -n 9
-RECOVERY_TAG=$(cat "$HOME/booknest-last-verified-tag"); printf '%s\n' "$RECOVERY_TAG" | grep -Eq '^sha-[0-9a-f]{40}$
+RECOVERY_TAG=$(cat "$HOME/booknest-last-verified-tag"); printf '%s\n' "$RECOVERY_TAG" | grep -Eq '^sha-[0-9a-f]{40}$'
 APP_TAG="$RECOVERY_TAG" docker compose --env-file deploy/.env -f deploy/compose.yaml pull booknest-app && APP_TAG="$RECOVERY_TAG" docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --wait --wait-timeout 180 booknest-app
 python3 deploy/check_deployment.py "$(APP_TAG="$RECOVERY_TAG" docker compose --env-file deploy/.env -f deploy/compose.yaml ps -q booknest-app)" "ghcr.io/veissez/booknest-api:$RECOVERY_TAG" https://booknest.48-102-160-127.sslip.io
 ```
